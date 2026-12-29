@@ -1696,6 +1696,7 @@ void CallbackHandler::OnLobbyCreated(LobbyCreated_t *cb)
 	Printf("Passing my steam id: %I64u\n", steamID);
 	SteamMatchmaking()->SetLobbyData(cb->m_ulSteamIDLobby, "owner_id", ownerID);
 	SteamMatchmaking()->SetLobbyData(cb->m_ulSteamIDLobby, "amydoomowner", SteamFriends()->GetPersonaName());
+	SteamMatchmaking()->SetLobbyData(cb->m_ulSteamIDLobby, "amygameid", "sunlessstrike");
 }
 
 void CallbackHandler::OnMessagesSessionRequest(SteamNetworkingMessagesSessionRequest_t *cb)

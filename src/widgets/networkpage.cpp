@@ -432,6 +432,7 @@ JoinSubPage::JoinSubPage(NetworkPage *main, const FStartupSelectionInfo &info) :
 	LobbyList     = new ListView(this);
 	RefreshButton = new PushButton(this);
 
+	SteamMatchmaking()->AddRequestLobbyListStringFilter("amygameid", "sunlessstrike", k_ELobbyComparisonEqual);
 	RefreshButton->OnClick = [this] { SteamMatchmaking()->RequestLobbyList(); };
 
 	TeamDeathmatchLabel = new TextLabel(this);
