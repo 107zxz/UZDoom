@@ -314,6 +314,14 @@ FARG(errorlog, "", "", "", "");
 FARG(bots, "", "", "", "");
 FARG(debug, "", "", "", "");
 
+FARG(complevel, "Play", "Sets the engine compatibility level.", "boom",
+	"Sets the engine compability level to more closely follow quirks of other engines."
+	"Valid Options:\n"
+	"vanilla: 2, 3, 4, 1.9, doom2, ultimate, udoom, final, tnt, plutonia, vanilla\n"
+	"boom: 9, boom\n"
+	"mbf: 11, mbf\n"
+	"mbf21: 21, mbf21");
+
 EXTERN_FARG(join);
 EXTERN_FARG(host);
 
@@ -463,7 +471,7 @@ CUSTOM_CVAR(String, vid_cursor, "None", CVAR_ARCHIVE | CVAR_NOINITCALL)
 {
 	bool res = false;
 
-	if (!stricmp(self, "None") && gameinfo.CursorPic.IsNotEmpty())
+	if (!stricmp(self, "None" ) && gameinfo.CursorPic.IsNotEmpty())
 	{
 		res = I_SetCursor(TexMan.GetGameTextureByName(gameinfo.CursorPic.GetChars()));
 	}
@@ -476,6 +484,11 @@ CUSTOM_CVAR(String, vid_cursor, "None", CVAR_ARCHIVE | CVAR_NOINITCALL)
 		I_SetCursor(TexMan.GetGameTextureByName("cursor"));
 	}
 }
+
+CUSTOM_CVARD(Bool, vid_cursor_invert, false, CVAR_ARCHIVE | CVAR_NOINITCALL, "Flips cursor along its y axis")
+{
+	vid_cursor = *vid_cursor;
+};
 
 // Controlled by startup dialog
 CVAR(Bool, disableautoload, false, CVAR_ARCHIVE | CVAR_NOINITCALL | CVAR_GLOBALCONFIG)
@@ -813,23 +826,27 @@ CUSTOM_CVAR(Int, compatmode, 0, CVAR_ARCHIVE | CVAR_NOINITCALL)
 
 	case 1: // Doom2.exe compatible with a few relaxed settings
 		v = COMPATF_SHORTTEX | COMPATF_STAIRINDEX | COMPATF_USEBLOCKING | COMPATF_NODOORLIGHT | COMPATF_SPRITESORT |
-		    COMPATF_TRACE | COMPATF_MISSILECLIP | COMPATF_SOUNDTARGET | COMPATF_DEHHEALTH | COMPATF_CROSSDROPOFF |
-		    COMPATF_LIGHT | COMPATF_MASKEDMIDTEX;
-		w = COMPATF2_FLOORMOVE | COMPATF2_EXPLODE1 | COMPATF2_RESERVEDLINEFLAG;
+			COMPATF_TRACE | COMPATF_MISSILECLIP | COMPATF_SOUNDTARGET | COMPATF_DEHHEALTH | COMPATF_CROSSDROPOFF |
+			COMPATF_LIGHT | COMPATF_MASKEDMIDTEX;
+		w = COMPATF2_FLOORMOVE | COMPATF2_EXPLODE1 | COMPATF2_RESERVEDLINEFLAG | COMPATF2_HITSCANSWITCHES |
+			COMPATF2_INFINITEMELEE | COMPATF2_NOSOULCEILBOUNCE;
 		break;
 
 	case 2: // same as 1 but stricter (NO_PASSMOBJ and INVISIBILITY are also set)
 		v = COMPATF_SHORTTEX | COMPATF_STAIRINDEX | COMPATF_USEBLOCKING | COMPATF_NODOORLIGHT | COMPATF_SPRITESORT |
-		    COMPATF_TRACE | COMPATF_MISSILECLIP | COMPATF_SOUNDTARGET | COMPATF_NO_PASSMOBJ | COMPATF_LIMITPAIN |
-		    COMPATF_DEHHEALTH | COMPATF_INVISIBILITY | COMPATF_CROSSDROPOFF | COMPATF_VILEGHOSTS | COMPATF_HITSCAN |
-		    COMPATF_WALLRUN | COMPATF_NOTOSSDROPS | COMPATF_LIGHT | COMPATF_MASKEDMIDTEX;
-		w = COMPATF2_BADANGLES | COMPATF2_FLOORMOVE | COMPATF2_POINTONLINE | COMPATF2_EXPLODE2 |
-		    COMPATF2_VOODOO_ZOMBIES | COMPATF2_EMULATEMIKOPORTALS | COMPATF2_RESERVEDLINEFLAG;
+			COMPATF_TRACE | COMPATF_MISSILECLIP | COMPATF_SOUNDTARGET | COMPATF_NO_PASSMOBJ | COMPATF_LIMITPAIN |
+			COMPATF_DEHHEALTH | COMPATF_INVISIBILITY | COMPATF_CROSSDROPOFF | COMPATF_VILEGHOSTS | COMPATF_HITSCAN |
+			COMPATF_WALLRUN | COMPATF_NOTOSSDROPS | COMPATF_LIGHT | COMPATF_MASKEDMIDTEX;
+		w = COMPATF2_BADANGLES | COMPATF2_FLOORMOVE | COMPATF2_POINTONLINE | COMPATF2_EXPLODE2 | COMPATF2_VOODOO_ZOMBIES |
+			COMPATF2_EMULATEMIKOPORTALS | COMPATF2_RESERVEDLINEFLAG | COMPATF2_HITSCANSWITCHES |
+			COMPATF2_MONSTERPROJLINES | COMPATF2_INFINITEMELEE | COMPATF2_NOSOULCEILBOUNCE | COMPATF2_GAPSQUEEZE;
 		break;
 
 	case 3: // Boom compat mode
-		v = COMPATF_TRACE | COMPATF_SOUNDTARGET | COMPATF_BOOMSCROLL | COMPATF_MISSILECLIP | COMPATF_MASKEDMIDTEX;
-		w = COMPATF2_EXPLODE1 | COMPATF2_RESERVEDLINEFLAG | COMPATF2_TRANSFERSECRET;
+		v = COMPATF_TRACE|COMPATF_SOUNDTARGET|COMPATF_BOOMSCROLL|COMPATF_MISSILECLIP|COMPATF_MASKEDMIDTEX;
+		w = COMPATF2_EXPLODE1 | COMPATF2_RESERVEDLINEFLAG | COMPATF2_TRANSFERSECRET | COMPATF2_HITSCANSWITCHES |
+			COMPATF2_INFINITEMELEE | COMPATF2_BOOMUSEBLOCKING | COMPATF2_BOOMSCROLLSTRICT |
+			COMPATF2_NOSOULCEILBOUNCE;
 		break;
 
 	case 4: // Old ZDoom compat mode
@@ -840,95 +857,111 @@ CUSTOM_CVAR(Int, compatmode, 0, CVAR_ARCHIVE | CVAR_NOINITCALL)
 
 	case 5: // MBF compat mode
 		v = COMPATF_TRACE | COMPATF_SOUNDTARGET | COMPATF_BOOMSCROLL | COMPATF_MISSILECLIP | COMPATF_MUSHROOM |
-		    COMPATF_MBFMONSTERMOVE | COMPATF_NOBLOCKFRIENDS | COMPATF_MASKEDMIDTEX;
-		w = COMPATF2_EXPLODE1 | COMPATF2_AVOID_HAZARDS | COMPATF2_STAYONLIFT | COMPATF2_RESERVEDLINEFLAG;
+			COMPATF_MBFMONSTERMOVE | COMPATF_NOBLOCKFRIENDS | COMPATF_MASKEDMIDTEX;
+		w = COMPATF2_EXPLODE1 | COMPATF2_AVOID_HAZARDS | COMPATF2_STAYONLIFT | COMPATF2_RESERVEDLINEFLAG |
+			COMPATF2_TRANSFERSECRET | COMPATF2_HITSCANSWITCHES | COMPATF2_INFINITEMELEE |
+			COMPATF2_BOOMUSEBLOCKING | COMPATF2_BOOMSCROLLSTRICT | COMPATF2_NOSOULCEILBOUNCE;
 		break;
 
 	case 6: // Boom with some added settings to reenable some 'broken' behavior
 		v = COMPATF_TRACE | COMPATF_SOUNDTARGET | COMPATF_BOOMSCROLL | COMPATF_MISSILECLIP | COMPATF_NO_PASSMOBJ |
 		    COMPATF_INVISIBILITY | COMPATF_HITSCAN | COMPATF_WALLRUN | COMPATF_NOTOSSDROPS | COMPATF_MASKEDMIDTEX;
 		w = COMPATF2_POINTONLINE | COMPATF2_EXPLODE2 | COMPATF2_EMULATEMIKOPORTALS | COMPATF2_RESERVEDLINEFLAG |
-		    COMPATF2_TRANSFERSECRET;
+		    COMPATF2_TRANSFERSECRET | COMPATF2_HITSCANSWITCHES | COMPATF2_MONSTERPROJLINES | COMPATF2_INFINITEMELEE |
+			COMPATF2_BOOMUSEBLOCKING | COMPATF2_BOOMSCROLLSTRICT | COMPATF2_NOSOULCEILBOUNCE | COMPATF2_GAPSQUEEZE;
 		break;
 
 	case 7: // Stricter MBF compatibility
-		v = COMPATF_NOBLOCKFRIENDS | COMPATF_MBFMONSTERMOVE | COMPATF_INVISIBILITY | COMPATF_NOTOSSDROPS |
-		    COMPATF_MUSHROOM | COMPATF_NO_PASSMOBJ | COMPATF_BOOMSCROLL | COMPATF_WALLRUN | COMPATF_TRACE |
-		    COMPATF_HITSCAN | COMPATF_MISSILECLIP | COMPATF_MASKEDMIDTEX | COMPATF_SOUNDTARGET;
-		w = COMPATF2_POINTONLINE | COMPATF2_EXPLODE1 | COMPATF2_EXPLODE2 | COMPATF2_AVOID_HAZARDS |
-		    COMPATF2_STAYONLIFT | COMPATF2_RESERVEDLINEFLAG | COMPATF2_TRANSFERSECRET;
+		v = COMPATF_NOBLOCKFRIENDS | COMPATF_MBFMONSTERMOVE | COMPATF_INVISIBILITY |
+			COMPATF_NOTOSSDROPS | COMPATF_MUSHROOM | COMPATF_NO_PASSMOBJ | COMPATF_BOOMSCROLL | COMPATF_WALLRUN |
+			COMPATF_TRACE | COMPATF_HITSCAN | COMPATF_MISSILECLIP | COMPATF_MASKEDMIDTEX | COMPATF_SOUNDTARGET;
+		w = COMPATF2_POINTONLINE | COMPATF2_EXPLODE1 | COMPATF2_EXPLODE2 | COMPATF2_AVOID_HAZARDS | COMPATF2_STAYONLIFT |
+			COMPATF2_RESERVEDLINEFLAG | COMPATF2_EMULATEMIKOPORTALS | COMPATF2_TRANSFERSECRET |
+			COMPATF2_HITSCANSWITCHES | COMPATF2_MONSTERPROJLINES | COMPATF2_INFINITEMELEE |
+			COMPATF2_BOOMUSEBLOCKING | COMPATF2_BOOMSCROLLSTRICT | COMPATF2_NOSOULCEILBOUNCE | COMPATF2_GAPSQUEEZE;
 		break;
 
 	case 8: // MBF21 compat mode
 		v = COMPATF_TRACE | COMPATF_SOUNDTARGET | COMPATF_BOOMSCROLL | COMPATF_MISSILECLIP | COMPATF_CROSSDROPOFF |
 		    COMPATF_MUSHROOM | COMPATF_MBFMONSTERMOVE | COMPATF_NOBLOCKFRIENDS | COMPATF_MASKEDMIDTEX;
 		w = COMPATF2_EXPLODE1 | COMPATF2_AVOID_HAZARDS | COMPATF2_STAYONLIFT | COMPATF2_RESERVEDLINEFLAG |
-		    COMPATF2_TRANSFERSECRET;
+		    COMPATF2_TRANSFERSECRET | COMPATF2_HITSCANSWITCHES | COMPATF2_INFINITEMELEE |
+			COMPATF2_BOOMUSEBLOCKING | COMPATF2_BOOMSCROLLSTRICT;
 		break;
 
 	case 9: // Stricter MBF21 compatibility
-		v = COMPATF_NOBLOCKFRIENDS | COMPATF_MBFMONSTERMOVE | COMPATF_INVISIBILITY | COMPATF_NOTOSSDROPS |
-		    COMPATF_MUSHROOM | COMPATF_NO_PASSMOBJ | COMPATF_BOOMSCROLL | COMPATF_WALLRUN | COMPATF_TRACE |
-		    COMPATF_HITSCAN | COMPATF_MISSILECLIP | COMPATF_CROSSDROPOFF | COMPATF_MASKEDMIDTEX | COMPATF_SOUNDTARGET;
-		w = COMPATF2_POINTONLINE | COMPATF2_EXPLODE1 | COMPATF2_EXPLODE2 | COMPATF2_AVOID_HAZARDS |
-		    COMPATF2_STAYONLIFT | COMPATF2_RESERVEDLINEFLAG | COMPATF2_EMULATEMIKOPORTALS | COMPATF2_TRANSFERSECRET;
+		v = COMPATF_NOBLOCKFRIENDS | COMPATF_MBFMONSTERMOVE | COMPATF_INVISIBILITY |
+			COMPATF_NOTOSSDROPS | COMPATF_MUSHROOM | COMPATF_NO_PASSMOBJ | COMPATF_BOOMSCROLL | COMPATF_WALLRUN |
+			COMPATF_TRACE | COMPATF_HITSCAN | COMPATF_MISSILECLIP | COMPATF_CROSSDROPOFF | COMPATF_MASKEDMIDTEX | COMPATF_SOUNDTARGET;
+		w = COMPATF2_POINTONLINE | COMPATF2_EXPLODE1 | COMPATF2_EXPLODE2 | COMPATF2_AVOID_HAZARDS | COMPATF2_STAYONLIFT |
+			COMPATF2_RESERVEDLINEFLAG | COMPATF2_EMULATEMIKOPORTALS | COMPATF2_TRANSFERSECRET |
+			COMPATF2_HITSCANSWITCHES | COMPATF2_MONSTERPROJLINES | COMPATF2_INFINITEMELEE |
+			COMPATF2_BOOMUSEBLOCKING | COMPATF2_BOOMSCROLLSTRICT | COMPATF2_GAPSQUEEZE;
 		break;
 	}
 	compatflags  = v;
 	compatflags2 = w;
 }
 
-CVAR(Flag, compat_shortTex, compatflags, COMPATF_SHORTTEX);
-CVAR(Flag, compat_stairs, compatflags, COMPATF_STAIRINDEX);
-CVAR(Flag, compat_limitpain, compatflags, COMPATF_LIMITPAIN);
-CVAR(Flag, compat_silentpickup, compatflags, COMPATF_SILENTPICKUP);
-CVAR(Flag, compat_nopassover, compatflags, COMPATF_NO_PASSMOBJ);
-CVAR(Flag, compat_soundslots, compatflags, COMPATF_MAGICSILENCE);
-CVAR(Flag, compat_wallrun, compatflags, COMPATF_WALLRUN);
-CVAR(Flag, compat_notossdrops, compatflags, COMPATF_NOTOSSDROPS);
-CVAR(Flag, compat_useblocking, compatflags, COMPATF_USEBLOCKING);
-CVAR(Flag, compat_nodoorlight, compatflags, COMPATF_NODOORLIGHT);
-CVAR(Flag, compat_ravenscroll, compatflags, COMPATF_RAVENSCROLL);
-CVAR(Flag, compat_soundtarget, compatflags, COMPATF_SOUNDTARGET);
-CVAR(Flag, compat_dehhealth, compatflags, COMPATF_DEHHEALTH);
-CVAR(Flag, compat_trace, compatflags, COMPATF_TRACE);
-CVAR(Flag, compat_dropoff, compatflags, COMPATF_DROPOFF);
-CVAR(Flag, compat_boomscroll, compatflags, COMPATF_BOOMSCROLL);
-CVAR(Flag, compat_invisibility, compatflags, COMPATF_INVISIBILITY);
-CVAR(Flag, compat_silentinstantfloors, compatflags, COMPATF_SILENT_INSTANT_FLOORS);
-CVAR(Flag, compat_sectorsounds, compatflags, COMPATF_SECTORSOUNDS);
-CVAR(Flag, compat_missileclip, compatflags, COMPATF_MISSILECLIP);
-CVAR(Flag, compat_crossdropoff, compatflags, COMPATF_CROSSDROPOFF);
-CVAR(Flag, compat_anybossdeath, compatflags, COMPATF_ANYBOSSDEATH);
-CVAR(Flag, compat_minotaur, compatflags, COMPATF_MINOTAUR);
-CVAR(Flag, compat_mushroom, compatflags, COMPATF_MUSHROOM);
-CVAR(Flag, compat_mbfmonstermove, compatflags, COMPATF_MBFMONSTERMOVE);
-CVAR(Flag, compat_vileghosts, compatflags, COMPATF_VILEGHOSTS);
-CVAR(Flag, compat_noblockfriends, compatflags, COMPATF_NOBLOCKFRIENDS);
-CVAR(Flag, compat_spritesort, compatflags, COMPATF_SPRITESORT);
-CVAR(Flag, compat_hitscan, compatflags, COMPATF_HITSCAN);
-CVAR(Flag, compat_light, compatflags, COMPATF_LIGHT);
-CVAR(Flag, compat_polyobj, compatflags, COMPATF_POLYOBJ);
-CVAR(Flag, compat_maskedmidtex, compatflags, COMPATF_MASKEDMIDTEX);
-CVAR(Flag, compat_badangles, compatflags2, COMPATF2_BADANGLES);
-CVAR(Flag, compat_floormove, compatflags2, COMPATF2_FLOORMOVE);
-CVAR(Flag, compat_soundcutoff, compatflags2, COMPATF2_SOUNDCUTOFF);
-CVAR(Flag, compat_pointonline, compatflags2, COMPATF2_POINTONLINE);
-CVAR(Flag, compat_multiexit, compatflags2, COMPATF2_MULTIEXIT);
-CVAR(Flag, compat_teleport, compatflags2, COMPATF2_TELEPORT);
-CVAR(Flag, compat_pushwindow, compatflags2, COMPATF2_PUSHWINDOW);
-CVAR(Flag, compat_checkswitchrange, compatflags2, COMPATF2_CHECKSWITCHRANGE);
-CVAR(Flag, compat_explode1, compatflags2, COMPATF2_EXPLODE1);
-CVAR(Flag, compat_explode2, compatflags2, COMPATF2_EXPLODE2);
-CVAR(Flag, compat_railing, compatflags2, COMPATF2_RAILING);
-CVAR(Flag, compat_avoidhazard, compatflags2, COMPATF2_AVOID_HAZARDS);
-CVAR(Flag, compat_stayonlift, compatflags2, COMPATF2_STAYONLIFT);
-CVAR(Flag, compat_reservedlineflag, compatflags2, COMPATF2_RESERVEDLINEFLAG);
-CVAR(Flag, compat_voodoozombies, compatflags2, COMPATF2_VOODOO_ZOMBIES);
-CVAR(Flag, compat_fdteleport, compatflags2, COMPATF2_FDTELEPORT);
-CVAR(Flag, compat_novdolllockmsg, compatflags2, COMPATF2_NOVDOLLLOCKMSG);
-CVAR(Flag, compat_emulatemikoportals, compatflags2, COMPATF2_EMULATEMIKOPORTALS);
-CVAR(Flag, compat_transfersecret, compatflags2, COMPATF2_TRANSFERSECRET);
+CVAR (Flag, compat_shortTex,			compatflags,  COMPATF_SHORTTEX);
+CVAR (Flag, compat_stairs,				compatflags,  COMPATF_STAIRINDEX);
+CVAR (Flag, compat_limitpain,			compatflags,  COMPATF_LIMITPAIN);
+CVAR (Flag, compat_silentpickup,		compatflags,  COMPATF_SILENTPICKUP);
+CVAR (Flag, compat_nopassover,			compatflags,  COMPATF_NO_PASSMOBJ);
+CVAR (Flag, compat_soundslots,			compatflags,  COMPATF_MAGICSILENCE);
+CVAR (Flag, compat_wallrun,				compatflags,  COMPATF_WALLRUN);
+CVAR (Flag, compat_notossdrops,			compatflags,  COMPATF_NOTOSSDROPS);
+CVAR (Flag, compat_useblocking,			compatflags,  COMPATF_USEBLOCKING);
+CVAR (Flag, compat_nodoorlight,			compatflags,  COMPATF_NODOORLIGHT);
+CVAR (Flag, compat_ravenscroll,			compatflags,  COMPATF_RAVENSCROLL);
+CVAR (Flag, compat_soundtarget,			compatflags,  COMPATF_SOUNDTARGET);
+CVAR (Flag, compat_dehhealth,			compatflags,  COMPATF_DEHHEALTH);
+CVAR (Flag, compat_trace,				compatflags,  COMPATF_TRACE);
+CVAR (Flag, compat_dropoff,				compatflags,  COMPATF_DROPOFF);
+CVAR (Flag, compat_boomscroll,			compatflags,  COMPATF_BOOMSCROLL);
+CVAR (Flag, compat_invisibility,		compatflags,  COMPATF_INVISIBILITY);
+CVAR (Flag, compat_silentinstantfloors,	compatflags,  COMPATF_SILENT_INSTANT_FLOORS);
+CVAR (Flag, compat_sectorsounds,		compatflags,  COMPATF_SECTORSOUNDS);
+CVAR (Flag, compat_missileclip,			compatflags,  COMPATF_MISSILECLIP);
+CVAR (Flag, compat_crossdropoff,		compatflags,  COMPATF_CROSSDROPOFF);
+CVAR (Flag, compat_anybossdeath,		compatflags,  COMPATF_ANYBOSSDEATH);
+CVAR (Flag, compat_minotaur,			compatflags,  COMPATF_MINOTAUR);
+CVAR (Flag, compat_mushroom,			compatflags,  COMPATF_MUSHROOM);
+CVAR (Flag, compat_mbfmonstermove,		compatflags,  COMPATF_MBFMONSTERMOVE);
+CVAR (Flag, compat_vileghosts,			compatflags,  COMPATF_VILEGHOSTS);
+CVAR (Flag, compat_noblockfriends,		compatflags,  COMPATF_NOBLOCKFRIENDS);
+CVAR (Flag, compat_spritesort,			compatflags,  COMPATF_SPRITESORT);
+CVAR (Flag, compat_hitscan,				compatflags,  COMPATF_HITSCAN);
+CVAR (Flag, compat_light,				compatflags,  COMPATF_LIGHT);
+CVAR (Flag, compat_polyobj,				compatflags,  COMPATF_POLYOBJ);
+CVAR (Flag, compat_maskedmidtex,		compatflags,  COMPATF_MASKEDMIDTEX);
+CVAR (Flag, compat_badangles,			compatflags2, COMPATF2_BADANGLES);
+CVAR (Flag, compat_floormove,			compatflags2, COMPATF2_FLOORMOVE);
+CVAR (Flag, compat_soundcutoff,			compatflags2, COMPATF2_SOUNDCUTOFF);
+CVAR (Flag, compat_pointonline,			compatflags2, COMPATF2_POINTONLINE);
+CVAR (Flag, compat_multiexit,			compatflags2, COMPATF2_MULTIEXIT);
+CVAR (Flag, compat_teleport,			compatflags2, COMPATF2_TELEPORT);
+CVAR (Flag, compat_pushwindow,			compatflags2, COMPATF2_PUSHWINDOW);
+CVAR (Flag, compat_checkswitchrange,	compatflags2, COMPATF2_CHECKSWITCHRANGE);
+CVAR (Flag, compat_explode1,			compatflags2, COMPATF2_EXPLODE1);
+CVAR (Flag, compat_explode2,			compatflags2, COMPATF2_EXPLODE2);
+CVAR (Flag, compat_railing,				compatflags2, COMPATF2_RAILING);
+CVAR (Flag, compat_avoidhazard,			compatflags2, COMPATF2_AVOID_HAZARDS);
+CVAR (Flag, compat_stayonlift,			compatflags2, COMPATF2_STAYONLIFT);
+CVAR (Flag, compat_reservedlineflag,	compatflags2, COMPATF2_RESERVEDLINEFLAG);
+CVAR (Flag, compat_voodoozombies,		compatflags2, COMPATF2_VOODOO_ZOMBIES);
+CVAR (Flag, compat_fdteleport,			compatflags2, COMPATF2_FDTELEPORT);
+CVAR (Flag, compat_novdolllockmsg,		compatflags2, COMPATF2_NOVDOLLLOCKMSG);
+CVAR (Flag, compat_emulatemikoportals,	compatflags2, COMPATF2_EMULATEMIKOPORTALS);
+CVAR (Flag, compat_transfersecret,		compatflags2, COMPATF2_TRANSFERSECRET);
+CVAR (Flag, compat_nosoulceilbounce,	compatflags2, COMPATF2_NOSOULCEILBOUNCE);
+CVAR (Flag, compat_hitscanswitches,		compatflags2, COMPATF2_HITSCANSWITCHES);
+CVAR (Flag, compat_monsterprojlines,	compatflags2, COMPATF2_MONSTERPROJLINES);
+CVAR (Flag, compat_infinitemelee,		compatflags2, COMPATF2_INFINITEMELEE);
+CVAR (Flag, compat_boomuseblocking,		compatflags2, COMPATF2_BOOMUSEBLOCKING);
+CVAR (Flag, compat_boomscrollstrict,	compatflags2, COMPATF2_BOOMSCROLLSTRICT);
+CVAR (Flag, compat_nocountlost,			compatflags2, COMPATF2_NOCOUNTLOST);
+CVAR (Flag, compat_gapsqueeze,			compatflags2, COMPATF2_GAPSQUEEZE);
 
 CVAR(Bool, vid_activeinbackground, false, CVAR_ARCHIVE | CVAR_GLOBALCONFIG)
 
@@ -1165,7 +1198,7 @@ void RenderGraph(F2DDrawer *drawer, const GraphBuffer &buffer, DVector2 pos, DVe
 
 	DVector2 prev = DVector2(pos.X, calcYPos(data[startIndex]));
 
-	for (int i = 1; i < data.size(); ++i)
+	for (auto i = 1u; i < data.size(); ++i)
 	{
 		pos.X += stepX;
 		DVector2 next = DVector2(pos.X, calcYPos(data[(startIndex + i) % data.size()]));
@@ -1514,7 +1547,6 @@ void D_Display()
 				DrawTexture(twod, tex, 160 - tex->GetDisplayWidth() / 2, 100 - tex->GetDisplayHeight() / 2, DTA_320x200,
 				            true, TAG_DONE);
 			}
-			NoWipe = 10;
 		}
 
 		if (snd_drawoutput)
@@ -3282,7 +3314,15 @@ void System_CrashInfo(char *buffer, size_t bufflen, const char *lfstr)
 	char *const buffend = buffer + bufflen - 2; // -2 for CRLF at end
 	int         i;
 
-	buffer += mysnprintf(buffer, buffend - buffer, GAMENAME " version %s (%s)", GetVersionString(), GetGitHash());
+	buffer += mysnprintf(buffer, buffend - buffer,
+		"%s version %s\nBuild: %s,%s dated %s\nOS: %s\n"
+#ifdef COMPILED_FEATURES
+		"Experiments enabled: " COMPILED_FEATURES "\n"
+#endif
+		, GAMENAME, GetVersionString(),
+		BACKEND, CMAKE_BUILD_TYPE, GetGitTime(),
+		I_DetectOS().GetChars()
+	);
 
 	buffer += snprintf(buffer, buffend - buffer, "%sCommand line:", lfstr);
 	for (i = 0; i < Args->NumArgs(); ++i)
@@ -3462,28 +3502,7 @@ static void System_HudScaleChanged()
 
 bool CheckSkipGameOptionBlock(const char *str);
 
-// checks if a file within a directory is allowed to be added to the file system.
-static bool FileNameCheck(const char *base, const char *path)
-{
-	// This one is courtesy of EDuke32. :(
-	// Putting cache files in the application directory is very bad style.
-	// Unfortunately, having a garbage file named "textures" present will cause serious problems down the line.
-	if (!strnicmp(base, "textures", 8))
-	{
-		// do not use fopen. The path may contain non-ASCII characters.
-		FileReader f;
-		if (f.OpenFile(path))
-		{
-			char check[3]{};
-			f.Read(check, 3);
-			if (!memcmp(check, "LZ4", 3))
-				return false;
-		}
-	}
-	return true;
-}
-
-static int FileSystemPrintf(FSMessageLevel level, const char *fmt, ...)
+static int FileSystemPrintf(FSMessageLevel level, const char* fmt, ...)
 {
 	va_list arg;
 	va_start(arg, fmt);
@@ -3674,6 +3693,41 @@ static int D_InitGame(const FIWADInfo *iwad_info, std::vector<FileSys::ResourceN
 		exec = NULL;
 	}
 
+	auto ScreenInit = [&](bool early, int step)
+	{
+		if (nostartscreen == early) return;
+
+		switch (step)
+		{
+		default:
+			assert(false);
+			return;
+		case 0:
+			if (!(restart || norun))
+				V_Init2();
+			break;
+		case 1:
+			if (!(batchrun || norun)) Printf ("V_Init: allocate screen.\n");
+			if (!(restart || norun))
+			{
+				screen->CompileNextShader();
+			}
+			else if(!norun)
+			{
+				// Update screen palette when restarting
+				screen->UpdatePalette();
+			}
+			break;
+		case 2:
+			StartScreen = nostartscreen? nullptr : GetGameStartScreen(per_shader_progress > 0 ? max_progress * 10 / 9 : max_progress + 3);
+			setmodeneeded = true;
+			if (StartScreen != nullptr) StartScreen->Render();
+			break;
+		}
+	};
+
+	ScreenInit(true, 0);
+
 	// [RH] Initialize localizable strings.
 	GStrings.LoadStrings(fileSystem, language);
 
@@ -3696,8 +3750,12 @@ static int D_InitGame(const FIWADInfo *iwad_info, std::vector<FileSys::ResourceN
 
 	TexMan.Init();
 
+	ScreenInit(true, 1);
+
 	// Base systems have been inited; enable cvar callbacks
 	FBaseCVar::EnableCallbacks();
+
+	ScreenInit(true, 2);
 
 	// +compatmode cannot be used on the command line, so use this as a substitute
 	auto compatmodeval = Args->CheckValue(FArg_compatmode);
@@ -3936,27 +3994,11 @@ static int D_InitGame(const FIWADInfo *iwad_info, std::vector<FileSys::ResourceN
 	// window, or see if we aren't using initializing OpenGL for the
 	// replacement widget framework, or clean up the code to handle
 	// swapping between multiple GL contexts)
-	if (!(restart || norun))
-		V_Init2();
-
-	if (!(batchrun || norun))
-		Printf("V_Init: allocate screen.\n");
-	if (!(restart || norun))
-	{
-		screen->CompileNextShader();
-	}
-	else if (!norun)
-	{
-		// Update screen palette when restarting
-		screen->UpdatePalette();
-	}
-
-	StartScreen   = nostartscreen
-	                    ? nullptr
-	                    : GetGameStartScreen(per_shader_progress > 0 ? max_progress * 10 / 9 : max_progress + 3);
-	setmodeneeded = true;
-	if (StartScreen != nullptr)
-		StartScreen->Render();
+	//
+	// Sill FIXME: Hack in place to make startups nicer for now
+	ScreenInit(false, 0);
+	ScreenInit(false, 1);
+	ScreenInit(false, 2);
 
 	if (norun || batchrun)
 	{
@@ -4166,8 +4208,15 @@ static int D_DoomMain_Internal(void)
 
 	C_InitConsole(80 * 8, 25 * 8, false);
 
-	Printf("%s version %s\nBuild: %s dated %s\nOS: %s\n", GAMENAME, GetVersionString(), BACKEND, GetGitTime(),
-	       I_DetectOS().GetChars());
+	Printf(
+		"%s version %s\nBuild: %s,%s dated %s\nOS: %s\n"
+#ifdef COMPILED_FEATURES
+		"Experiments enabled: " COMPILED_FEATURES "\n"
+#endif
+		, GAMENAME, GetVersionString(),
+		BACKEND, CMAKE_BUILD_TYPE, GetGitTime(),
+		I_DetectOS().GetChars()
+	);
 
 	bool wantsVersion = Args->CheckParm(FArg_version) || Args->CheckParm(FArg_v);
 	bool wantsHelp    = Args->CheckParm(FArg_help) || Args->CheckParm(FArg_h) || Args->CheckParm(FArg_help_all) ||
@@ -4384,7 +4433,7 @@ int GameMain()
 	// On other platforms, use SDL until the other backends are more mature.
 	auto zwidget = DisplayBackend::TryCreateWin32();
 	if (!zwidget)
-		zwidget = DisplayBackend::TryCreateSDL2();
+		zwidget = DisplayBackend::TryCreateSDL3();
 	if (!zwidget)
 	{
 		fprintf(stderr, "Unable to create init zwidget\n");
@@ -4630,13 +4679,12 @@ CCMD(fs_dir)
 	for (int i = 0; i < numfiles; i++)
 	{
 		auto container = fileSystem.GetResourceFileFullName(fileSystem.GetFileContainer(i));
-		auto fn1       = fileSystem.GetFileFullName(i);
-		auto fns       = fileSystem.GetFileShortName(i);
-		auto fnid      = fileSystem.GetResourceId(i);
-		auto length    = fileSystem.FileLength(i);
-		bool hidden    = fileSystem.FindFile(fn1) != i;
-		Printf(PRINT_NONOTIFY, "%s%-64s %-15s (%5d) %10ld %s %s\n", hidden ? TEXTCOLOR_RED : TEXTCOLOR_UNTRANSLATED,
-		       fn1, fns, fnid, length, container, hidden ? "(h)" : "");
+		auto fn1 = fileSystem.GetFileFullName(i);
+		auto fns = fileSystem.GetFileShortName(i);
+		auto fnid = fileSystem.GetResourceId(i);
+		auto length = fileSystem.FileLength(i);
+		bool hidden = fileSystem.FindFile(fn1) != i;
+		Printf(PRINT_NONOTIFY, "%s%-64s %-15s (%5d) %10td %s %s\n", hidden ? TEXTCOLOR_RED : TEXTCOLOR_UNTRANSLATED, fn1, fns, fnid, length, container, hidden ? "(h)" : "");
 	}
 }
 

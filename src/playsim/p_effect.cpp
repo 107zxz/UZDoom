@@ -23,6 +23,7 @@
 ** more useful.
 */
 
+#include "colorspace.h"
 #include "doomtype.h"
 #include "doomstat.h"
 
@@ -118,7 +119,7 @@ static void FreeParticle(FLevelLocals* Level, particle_t* particle)
 		assert(next->tprev == pindex);
 		next->tprev = particle->tprev;
 	}
-	if (Level->OldestParticle == pindex)
+	if (Level->OldestParticle == (uint32_t)pindex)
 	{
 		assert(tnext == NO_PARTICLE);
 		Level->OldestParticle = particle->tprev;
@@ -1027,7 +1028,7 @@ void DVisualThinker::Construct()
 	Translation = NO_TRANSLATION;
 	PT.subsector = nullptr;
 	cursector = nullptr;
-	PT.color = 0xffffff;
+	PT.color = Color::str("#fff");
 	AnimatedTexture.SetNull();
 
 	_prev = _next = nullptr;

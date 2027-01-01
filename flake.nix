@@ -20,6 +20,7 @@
             python3
             alsa-lib
             openal
+            sdl3
             linuxdeploy
 
             act

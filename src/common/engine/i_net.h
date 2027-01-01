@@ -31,7 +31,7 @@
 #include <stdint.h>
 #include <steam/steam_api.h>
 
-inline constexpr size_t MAXPLAYERS = 64u;
+inline constexpr unsigned MAXPLAYERS = 64u;
 inline constexpr int SMAXPLAYERS = static_cast<int>(MAXPLAYERS);
 
 EXTERN_FARG(host);
@@ -43,8 +43,9 @@ enum ENetConstants
 	MAXTICDUP     = 3,
 	MAXSENDTICS   = 35 * 1, // Only send up to 1 second of data at a time.
 	STABILITYTICS = 17,
-	LOCALCMDTICS  = (BACKUPTICS * MAXTICDUP),
-	MAX_MSGLEN    = 14000,
+	LOCALCMDTICS = (BACKUPTICS * MAXTICDUP),
+	MAX_MSGLEN = 14000,
+	MIN_MSGLEN = 5,			// Must always have at least CRC32 + packet type.
 };
 
 enum ENetCommand
@@ -54,17 +55,22 @@ enum ENetCommand
 	CMD_GET,
 };
 
-enum ENetFlags
+enum ENetPacketType : uint8_t
 {
-	NCMD_EXIT       = 0x80, // Client has left the game
-	NCMD_RETRANSMIT = 0x40, //
-	NCMD_SETUP      = 0x20, // Guest is letting the host know who it is
-	NCMD_LEVELREADY =
-		0x10, // After loading a level, guests send this over to the host who then sends it back after all are received
-	NCMD_QUITTERS   = 0x08, // Client is getting info about one or more players quitting
-	NCMD_COMPRESSED = 0x04, // Remainder of packet is compressed
-	NCMD_LATENCYACK = 0x02, // A latency packet was just read, so let the sender know.
-	NCMD_LATENCY    = 0x01, // Latency packet, used for measuring RTT.
+	NCMD_GAME_DATA,		// Clients are sending gameplay data to each other.
+	NCMD_CONNECT,		// Guest is letting the host know who it is
+	NCMD_DISCONNECT,	// Client has left the game
+	NCMD_LEVEL_READY,	// After loading a level, guests send this over to the host who then sends it back after all are received
+	NCMD_LATENCY,		// Latency packet, used for measuring RTT.
+	NCMD_LATENCY_ACK,	// A latency packet was just read, so let the sender know.
+
+	NCMD_FLAG_START = 1 << 5,	// Packet types cannot reach this number, otherwise they start interfering with the bit flags.
+
+	NCMD_FLAG_QUITTERS		= NCMD_FLAG_START,		// Client is getting info about one or more players quitting
+	NCMD_FLAG_RETRANSMIT	= NCMD_FLAG_START << 1,	// Some information was missing and must be sent back over.
+	NCMD_FLAG_COMPRESSED	= NCMD_FLAG_START << 2,	// Packet must be decompressed to read correctly.
+
+	NCMD_FLAGS				= NCMD_FLAG_QUITTERS | NCMD_FLAG_RETRANSMIT | NCMD_FLAG_COMPRESSED
 };
 
 struct FVerificationError
@@ -123,6 +129,8 @@ void I_NetPumpSteam();
 void I_NetDone();
 void HandleIncomingConnection();
 void CloseNetwork();
+uint8_t GetPacketFlags(uint8_t flags);
+ENetPacketType GetPacketType(uint8_t type);
 
 void StartNetworkLean();
 bool IsNetworkStartedLean();

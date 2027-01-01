@@ -22,6 +22,8 @@ on:
         # s[n]   = output file
         # s[n+1] = resource sha256
         # s[n+2] = resource url
+      msys2_deps:
+        type: string
       build_type:
         required: true
         type: string
@@ -48,7 +50,7 @@ jobs:
       options: --device /dev/fuse --cap-add SYS_ADMIN --security-opt apparmor:unconfined
     defaults:
       run:
-        shell: ${{ contains(inputs.name, 'MinGW') && 'msys2 {0}' || 'bash' }}
+        shell: ${{ contains(inputs.name, 'MSYS2') && 'msys2 {0}' || 'bash' }}
 
     steps:
     - name: Dump Event
@@ -72,7 +74,7 @@ jobs:
 
     # https://github.com/actions/runner-images/issues/14083
     - name: Install Winget
-      if: inputs.os == 'windows-11-arm'
+      if: startsWith(inputs.os, 'windows-') && endsWith(inputs.os, '-arm')
       shell: pwsh
       run: |
         Install-Module -Name Microsoft.WinGet.Client -Repository PSGallery -Force
@@ -151,22 +153,25 @@ jobs:
         fi
 
     - name: Setup MSVC
-      if: runner.os == 'Windows' && !contains(inputs.name, 'MinGW')
-      uses: ilammy/msvc-dev-cmd@v1 # FIXME: update this
+      if: runner.os == 'Windows' && !contains(inputs.name, 'MSYS2')
+      uses: TheMrMilchmann/setup-msvc-dev@v4
+      with:
+        arch: x64
 
     - name: Setup MSYS2
-      if: runner.os == 'Windows' && contains(inputs.name, 'MinGW')
+      if: runner.os == 'Windows' && inputs.msys2_deps != ''
       uses: msys2/setup-msys2@v2
       with:
-        msystem: MINGW64
+        msystem: UCRT64
         update: true
+        pacboy: ${{ inputs.msys2_deps }}
 
     - name: Dependencies
       env:
         DEPS_COMMAND: ${{ inputs.deps_cmdline }}
         EXTRA_FILES: ${{ inputs.extra_files }}
       run: |
-        mkdir -p build
+        mkdir -p build/package
         mkdir -p .cache/files && cd .cache/files
 
         attempt() (
@@ -238,6 +243,33 @@ jobs:
         find build -ls || true
         echo ::endgroup::
 
+    - name: Setup SDL
+      if: runner.os == 'Linux'
+      id: sdl
+      uses: libsdl-org/setup-sdl@main
+      with:
+        install-linux-dependencies: true
+        version: 3-latest
+        build-type: RelWithDebInfo
+        pre-release: false
+        add-to-environment: true
+
+    - name: Setup VPX
+      if: runner.os == 'Windows' && inputs.msys2_deps != ''
+      shell: bash
+      run: |
+        git submodule update --init --recursive libraries/libvpx
+        mkdir -p build/libvpx
+        cd build/libvpx
+        ../../libraries/libvpx/configure \
+          --enable-ccache \
+          --disable-vp8-encoder \
+          --disable-vp9-encoder \
+          --disable-multithread \
+          --disable-spatial-resampling \
+          --extra-cflags="-mno-stack-arg-probe"
+        make -j
+
     - name: Build
       env:
         BUILD_TYPE: ${{ inputs.build_type }}
@@ -253,40 +285,50 @@ jobs:
         echo ::endgroup::
 
         echo ::group::Configure
+        extra_args=()
+        if [ -n "$BUILD_OPTS" ]; then
+          read -r -a extra_args <<< "$BUILD_OPTS"
+        fi
         cmake \
           -B build \
           -S . \
           -G Ninja \
           -D PK3_QUIET_ZIPDIR=ON \
+          -D COMPACT_DIAGNOSTICS=ON \
+          -D CMAKE_COMPILE_WARNING_AS_ERROR=ON \
           -D CMAKE_C_COMPILER_LAUNCHER=ccache \
           -D CMAKE_CXX_COMPILER_LAUNCHER=ccache \
           -D USE_PCH=OFF \
           -D CMAKE_BUILD_TYPE=$BUILD_TYPE \
-          $BUILD_OPTS
+          "${extra_args[@]}" || fail=$?
         echo ::endgroup::
 
-        echo ::group::Configure Inspect
-        cat build/CMakeCache.txt | grep -Ev '^$|^[#/]'
-        echo ::endgroup::
+        if [ -z "$fail" ]; then
+          echo ::group::Build
+          cmake --build build --config $BUILD_TYPE || fail=$?
+          echo ::endgroup::
+        fi
 
-        echo ::group::Build
-        cmake --build build --config $BUILD_TYPE
-        echo ::endgroup::
-
-        echo ::group::Cache Stats
-        ccache --evict-older-than $((SECONDS+10))s
-        ccache -s
-        echo ::endgroup::
+        if [ -z "$fail" ]; then
+          echo ::group::Cache Stats
+          ccache --evict-older-than $((SECONDS+600))s
+          ccache -s
+          ret=$?
+          echo ::endgroup::
+        else
+          exit $fail
+        fi
 
     - name: Pre Package
       id: package
       shell: bash
       working-directory: build
       run: |
-        mkdir package
         7z a package/licenses.zip ../docs/licenses/*
 
         echo "name=${{ runner.os }}-$(uname -m)-UZDoom-$(git describe --tags --exclude x-*)" | tee -a "$GITHUB_OUTPUT"
+
+        cmake --install . --prefix install_root
 
     - name: Package Windows
       if: runner.os == 'Windows'
@@ -295,26 +337,35 @@ jobs:
       env:
         NAME: ${{ steps.package.outputs.name }}
       run: |
-        function unzip_to_package() {
+        mkdir staging
+        rm -rf soundfonts fm_banks
+
+        function unzip_to_staging() {
           if [[ ! -f "$1" ]]; then
             echo "skipping $1"
             return
           fi
-          f=$(unzip -l "$1" | awk -v pattern="$2" '$0 ~ pattern {print $NF; exit}')
+          f=$(7z l -ba -slt "$1" | tr -d '\r' | sed -n 's/^Path = //p' | tr '\\' '/' | grep -E "$2" | head -n1)
           echo "$1: $f"
-          unzip -j "$1" "$f" -d package
+          7z e -y "$1" "$f" -ostaging
         }
-        unzip_to_package oalsoft.zip 'bin/Win64/soft_oal.dll$'
-        unzip_to_package sndfile.zip 'bin/sndfile.dll$'
-        unzip_to_package libcurl.zip 'bin/libcurl.*.dll$'
+        unzip_to_staging oalsoft.zip 'bin/Win64/soft_oal.dll$'
+        unzip_to_staging sndfile.zip 'bin/sndfile.dll$'
+        unzip_to_staging libcurl.zip 'bin/libcurl.*.dll$'
 
-        rm -rf soundfonts fm_banks
+        cd staging
 
-        mkdir -p package/soundfonts
-        cp -f ../soundfont/* package/soundfonts
+        mkdir -p soundfonts fm_banks
+        cp -f ../../soundfont/* soundfonts
+        cp -f ../../fm_banks/* fm_banks
+        mv -f ../*.exe ../*.pk3 .
+        mv ../package/licenses.zip .
+        7z a -sdel -r "../package/${NAME}.zip" *
 
-        mkdir -p package/fm_banks
-        cp -f ../fm_banks/* package/fm_banks
+        if [ -f ../uzdoom.pdb ]; then
+          mv -f ../*.pdb .
+          7z a -sdel -r "../package/${NAME}.pdb.zip" *
+        fi
 
         cp -f steam_appid.txt package/
         cp -f ../libraries/steamworks/redistributable_bin/win64/steam_api64.dll package/
@@ -325,6 +376,7 @@ jobs:
         cd package
         7z a -sdel -r "${NAME}.zip" *
         cd ..
+        ls ../package
 
     - name: Package macOS
       if: runner.os == 'macOS'
@@ -363,14 +415,19 @@ jobs:
           echo "::warning ::Self-signing application"
         fi
 
-        mkdir -p ${app}/Contents/Frameworks
-        cp libsteam_api.dylib ${app}/Contents/Frameworks/
-        cp -L $(brew --prefix sdl3)/lib/libSDL3.dylib ${app}/Contents/Frameworks/libSDL3.dylib
-        cp $(brew --prefix molten-vk)/lib/libMoltenVK.dylib ${app}/Contents/Frameworks/
-        dylibbundler -ns -of -cd -b \
-          -x ./${app}/Contents/MacOS/uzdoom \
-          -d ./${app}/Contents/Frameworks \
-          -p @executable_path/../Frameworks/
+        binpath="./${app}/Contents/MacOS/uzdoom"
+        libpath="./${app}/Contents/Frameworks"
+        rpath='@executable_path/../Frameworks'
+        mkdir -p "${libpath}"
+        cp -L \
+          $(brew --prefix sdl3)/lib/libSDL3.dylib \
+          $(brew --prefix molten-vk)/lib/libMoltenVK.dylib \
+          libsteam_api.dylib \
+          "${libpath}"
+        dylibbundler -ns -of -cd -b -x "${binpath}" -d "${libpath}" -p "${rpath}"
+        while install_name_tool -delete_rpath "${rpath}" "${binpath}" ; do :; done 2>/dev/null
+        while install_name_tool -delete_rpath "${rpath}/" "${binpath}" ; do :; done 2>/dev/null
+        install_name_tool -add_rpath "${rpath}" "${binpath}" || true
 
         xattr -cr ${app}
 
@@ -398,6 +455,7 @@ jobs:
         OWNER: ${{ github.repository_owner }}
         REPO: ${{ github.event.repository.name }}
         TAG: ${{ inputs.environment == 'stable' && 'latest' || 'latest-pre' }}
+        SDL_PREFIX: ${{ steps.sdl.outputs.prefix }}
       run: |
         # ldd uzdoom
 
@@ -460,8 +518,13 @@ jobs:
       if: always()
       shell: bash
       run: |
-        git status || true
-        find build -ls || true
+        ls -la build/*
+        mkdir -p build/package
+        > build/package/file_tree.txt find build -ls || true
+        git status | tee build/package/git_status.txt
+        cp build/CMakeCache.txt build/package/cache_vars.txt || true
+        cp build/CMakeFiles/CMakeConfigureLog.yaml build/package/config_log.txt || true
+        cp build/build.ninja build/package/build_commands.txt || true
 
     - name: Upload Artifact
       uses: actions/upload-artifact@v7

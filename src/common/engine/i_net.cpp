@@ -29,10 +29,12 @@
 /* [Petteri] Use Winsock if compiling for Win32: */
 /* [Petteri] Use Winsock if compiling for Win32: */
 #ifdef _WIN32
-#define WIN32_LEAN_AND_MEAN
-#define NOMINMAX
-#include <windows.h>
-#include <winsock.h>
+#	define WIN32_LEAN_AND_MEAN
+#ifndef NOMINMAX
+#	define NOMINMAX
+#endif
+#	include <windows.h>
+#	include <winsock.h>
 typedef int socklen_t;
 #else
 #include <arpa/inet.h>
@@ -440,6 +442,16 @@ void CloseNetwork()
 	CloseNetworkLean();
 }
 
+uint8_t GetPacketFlags(uint8_t flags)
+{
+	return (flags & NCMD_FLAGS);
+}
+
+ENetPacketType GetPacketType(uint8_t type)
+{
+	return static_cast<ENetPacketType>(type & ~NCMD_FLAGS);
+}
+
 static void GenerateGameID()
 {
 	const uint64_t val = GameIDGen.GenRand64();
@@ -598,18 +610,17 @@ static void SendPacket(uint64_t toSteamID)
 	// Huge packets should be sent out as sequences, not as one big packet, otherwise it's prone
 	// to high amounts of congestion and reordering needed.
 	if (NetBufferLength > MAX_MSGLEN)
-		I_FatalError("Netbuffer overflow: Tried to send %lu bytes of data", NetBufferLength);
+		I_FatalError("Netbuffer overflow: Tried to send %zu bytes of data", NetBufferLength);
 
-	assert(!(NetBuffer[0] & NCMD_COMPRESSED));
+	assert(!(NetBuffer[0] & NCMD_FLAG_COMPRESSED));
 
 	uint8_t *dataStart = &TransmitBuffer[4];
 	uLong    size      = MaxTransmitSize - 5u;
 	assert((NetBufferLength) <= ULONG_MAX);
 	if (NetBufferLength >= MinCompressionSize)
 	{
-		*dataStart = NetBuffer[0] | NCMD_COMPRESSED;
-		const int res =
-			compress2(dataStart + 1, &size, NetBuffer + 1, static_cast<unsigned long>(NetBufferLength - 1u), 9);
+		*dataStart = NetBuffer[0] | NCMD_FLAG_COMPRESSED;
+		const int res = compress2(dataStart + 1, &size, NetBuffer + 1, static_cast<unsigned long>(NetBufferLength - 1u), 9);
 		if (res != Z_OK)
 			I_Error("Net compression failed (zlib error %d)", res);
 
@@ -625,13 +636,11 @@ static void SendPacket(uint64_t toSteamID)
 		I_Error("Failed to compress data down to acceptable transmission size");
 
 	// If a connection packet, don't check the game id since they might not have it yet.
-	const uint32_t crc = (NetBuffer[0] & NCMD_SETUP)
-	                         ? CalcCRC32(dataStart, size)
-	                         : AddCRC32(CalcCRC32(dataStart, size), GameID, std::extent_v<decltype(GameID)>);
-	TransmitBuffer[0]  = crc >> 24;
-	TransmitBuffer[1]  = crc >> 16;
-	TransmitBuffer[2]  = crc >> 8;
-	TransmitBuffer[3]  = crc;
+	const uint32_t crc = GetPacketType(NetBuffer[0]) == NCMD_CONNECT ? CalcCRC32(dataStart, size) : AddCRC32(CalcCRC32(dataStart, size), GameID, std::extent_v<decltype(GameID)>);
+	TransmitBuffer[0] = crc >> 24;
+	TransmitBuffer[1] = crc >> 16;
+	TransmitBuffer[2] = crc >> 8;
+	TransmitBuffer[3] = crc;
 
 	if (UseUDP)
 	{
@@ -690,7 +699,7 @@ static void GetPacket(uint64_t *from = nullptr)
 	}
 
 	int client = FindClient(fromIdentity);
-	if (msgSize > 0 && msgSize < 5)
+	if (msgSize > 0 && msgSize < MIN_MSGLEN)
 	{
 		msgSize = 0;
 		client  = -1;
@@ -703,25 +712,23 @@ static void GetPacket(uint64_t *from = nullptr)
 		//        fromSteamID.ConvertToUint64());
 
 		const uint8_t *dataStart = &TransmitBuffer[4];
-		if (client == -1 && !(*dataStart & NCMD_SETUP))
+		const auto type = GetPacketType(*dataStart);
+		if (client == -1 && type != NCMD_CONNECT)
 		{
 			msgSize = 0;
 		}
 		else if (client == -1 && bGameStarted)
 		{
-			NetBuffer[0]    = NCMD_SETUP;
-			NetBuffer[1]    = PRE_IN_PROGRESS;
+			NetBuffer[0] = NCMD_CONNECT;
+			NetBuffer[1] = PRE_IN_PROGRESS;
 			NetBufferLength = 2u;
 			SendPacket(fromIdentity);
 			msgSize = 0;
 		}
 		else
 		{
-			const uint32_t check = (*dataStart & NCMD_SETUP) ? CalcCRC32(dataStart, msgSize - 4)
-			                                                 : AddCRC32(CalcCRC32(dataStart, msgSize - 4), GameID,
-			                                                            std::extent_v<decltype(GameID)>);
-			const uint32_t crc =
-				(TransmitBuffer[0] << 24) | (TransmitBuffer[1] << 16) | (TransmitBuffer[2] << 8) | TransmitBuffer[3];
+			const uint32_t check = type == NCMD_CONNECT ? CalcCRC32(dataStart, msgSize - 4) : AddCRC32(CalcCRC32(dataStart, msgSize - 4), GameID, std::extent_v<decltype(GameID)>);
+			const uint32_t crc = (TransmitBuffer[0] << 24) | (TransmitBuffer[1] << 16) | (TransmitBuffer[2] << 8) | TransmitBuffer[3];
 			if (check != crc)
 			{
 				DPrintf(DMSG_NOTIFY, "Checksum on packet failed: expected %u, got %u", check, crc);
@@ -730,8 +737,8 @@ static void GetPacket(uint64_t *from = nullptr)
 			}
 			else
 			{
-				NetBuffer[0] = (*dataStart & ~NCMD_COMPRESSED);
-				if (*dataStart & NCMD_COMPRESSED)
+				NetBuffer[0] = (*dataStart & ~NCMD_FLAG_COMPRESSED);
+				if (GetPacketFlags(*dataStart) & NCMD_FLAG_COMPRESSED)
 				{
 					uLongf size = MAX_MSGLEN - 1;
 					int    err  = uncompress(NetBuffer + 1, &size, dataStart + 1, msgSize - 5);
@@ -757,6 +764,7 @@ static void GetPacket(uint64_t *from = nullptr)
 	else
 	{
 		client = -1;
+		msgSize = 0;
 	}
 
 	RemoteClient    = client;
@@ -806,8 +814,8 @@ static bool GetConnection(uint64_t &from)
 
 static void RejectConnection(uint64_t to, ENetConnectType reason)
 {
-	NetBuffer[0]    = NCMD_SETUP;
-	NetBuffer[1]    = reason;
+	NetBuffer[0] = NCMD_CONNECT;
+	NetBuffer[1] = reason;
 	NetBufferLength = 2u;
 
 	SendPacket(to);
@@ -815,7 +823,7 @@ static void RejectConnection(uint64_t to, ENetConnectType reason)
 
 static void SendVerificationError(uint64_t toSteamID, const FVerificationError &error)
 {
-	NetBuffer[0] = NCMD_SETUP;
+	NetBuffer[0] = NCMD_CONNECT;
 	NetBuffer[1] = PRE_VERIFICATION_ERROR;
 	NetBuffer[2] = error.Error;
 	if (error.Error == FVerificationError::VE_ENGINE)
@@ -882,9 +890,9 @@ static void RemoveClientConnection(int client)
 	I_NetLog("Client %u left the lobby", client);
 
 	// Let everyone else know the user left as well.
-	NetBuffer[0]    = NCMD_SETUP;
-	NetBuffer[1]    = PRE_DISCONNECT;
-	NetBuffer[2]    = client;
+	NetBuffer[0] = NCMD_CONNECT;
+	NetBuffer[1] = PRE_DISCONNECT;
+	NetBuffer[2] = client;
 	NetBufferLength = 3u;
 
 	for (int i = 1; i < MaxClients; ++i)
@@ -905,8 +913,8 @@ void HandleIncomingConnection()
 
 	if (Connected[RemoteClient].Status == CSTAT_READY)
 	{
-		NetBuffer[0]    = NCMD_SETUP;
-		NetBuffer[1]    = PRE_GO;
+		NetBuffer[0] = NCMD_CONNECT;
+		NetBuffer[1] = PRE_GO;
 		NetBufferLength = 2u;
 		SendPacket(Connected[RemoteClient].SteamID);
 	}
@@ -954,7 +962,8 @@ static bool Host_CheckForConnections(void *connected)
 	uint64_t from;
 	while (GetConnection(from))
 	{
-		if (NetBuffer[0] == NCMD_EXIT)
+		const auto type = GetPacketType(NetBuffer[0]);
+		if (type == NCMD_DISCONNECT)
 		{
 			if (RemoteClient >= 0)
 			{
@@ -966,7 +975,7 @@ static bool Host_CheckForConnections(void *connected)
 			continue;
 		}
 
-		if (NetBuffer[0] != NCMD_SETUP)
+		if (type != NCMD_CONNECT)
 			continue;
 
 		if (NetBuffer[1] == PRE_CONNECT)
@@ -1040,8 +1049,8 @@ static bool Host_CheckForConnections(void *connected)
 	}
 
 	const size_t addrSize = sizeof(uint64_t);
-	bool         ready    = true;
-	NetBuffer[0]          = NCMD_SETUP;
+	bool ready = true;
+	NetBuffer[0] = NCMD_CONNECT;
 	for (int client = 1; client < MaxClients; ++client)
 	{
 		auto &con = Connected[client];
@@ -1134,7 +1143,7 @@ static bool Host_CheckForConnections(void *connected)
 
 static void SendAbort()
 {
-	NetBuffer[0]    = NCMD_EXIT;
+	NetBuffer[0] = NCMD_DISCONNECT;
 	NetBufferLength = 1u;
 
 	if (consoleplayer == 0)
@@ -1159,7 +1168,7 @@ static bool HostGame(int arg)
 	}
 
 	if ((unsigned)MaxClients > MAXPLAYERS)
-		I_FatalError("Cannot host a game with %u players. The limit is currently %lu", MaxClients, MAXPLAYERS);
+		I_FatalError("Cannot host a game with %u players. The limit is currently %u", MaxClients, MAXPLAYERS);
 
 	GenerateGameID();
 	NetworkClients += 0;
@@ -1211,8 +1220,8 @@ static bool HostGame(int arg)
 
 	I_NetLog("Go");
 
-	NetBuffer[0]    = NCMD_SETUP;
-	NetBuffer[1]    = PRE_GO;
+	NetBuffer[0] = NCMD_CONNECT;
+	NetBuffer[1] = PRE_GO;
 	NetBufferLength = 2u;
 	for (size_t client = 1u; client < (size_t)MaxClients; ++client)
 	{
@@ -1303,10 +1312,11 @@ static bool Guest_ContactHost(void *unused)
 		if (RemoteClient != 0)
 			continue;
 
-		if (NetBuffer[0] == NCMD_EXIT)
+		const auto type = GetPacketType(NetBuffer[0]);
+		if (type == NCMD_DISCONNECT)
 			I_NetError("The host cancelled the game");
 
-		if (NetBuffer[0] != NCMD_SETUP)
+		if (type != NCMD_CONNECT)
 			continue;
 
 		if (NetBuffer[1] == PRE_HEARTBEAT)
@@ -1375,9 +1385,9 @@ static bool Guest_ContactHost(void *unused)
 				I_NetMessage("Waiting for game to start");
 			}
 
-			NetBuffer[0]    = NCMD_SETUP;
-			NetBuffer[1]    = PRE_USER_INFO_ACK;
-			NetBuffer[2]    = consoleplayer;
+			NetBuffer[0] = NCMD_CONNECT;
+			NetBuffer[1] = PRE_USER_INFO_ACK;
+			NetBuffer[2] = consoleplayer;
 			NetBufferLength = 3u;
 			SendPacket(from);
 		}
@@ -1392,8 +1402,8 @@ static bool Guest_ContactHost(void *unused)
 				Connected[consoleplayer].bHasGameInfo = true;
 			}
 
-			NetBuffer[0]    = NCMD_SETUP;
-			NetBuffer[1]    = PRE_GAME_INFO_ACK;
+			NetBuffer[0] = NCMD_CONNECT;
+			NetBuffer[1] = PRE_GAME_INFO_ACK;
 			NetBufferLength = 2u;
 			SendPacket(from);
 		}
@@ -1421,9 +1431,9 @@ static bool Guest_ContactHost(void *unused)
 				I_NetClientConnected(c, 16u);
 			}
 
-			NetBuffer[0]    = NCMD_SETUP;
-			NetBuffer[1]    = PRE_USER_INFO_ACK;
-			NetBuffer[2]    = c;
+			NetBuffer[0] = NCMD_CONNECT;
+			NetBuffer[1] = PRE_USER_INFO_ACK;
+			NetBuffer[2] = c;
 			NetBufferLength = 3u;
 			SendPacket(from);
 		}
@@ -1435,7 +1445,7 @@ static bool Guest_ContactHost(void *unused)
 		}
 	}
 
-	NetBuffer[0] = NCMD_SETUP;
+	NetBuffer[0] = NCMD_CONNECT;
 	if (consoleplayer == -1)
 	{
 		NetBuffer[1]            = PRE_CONNECT;

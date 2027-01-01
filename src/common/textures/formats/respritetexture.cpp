@@ -49,7 +49,7 @@ public:
 
 	int CopyPixels(FBitmap* bitmap, int, int = 0) override
 	{
-		bitmap->CopyPixelDataRGB(0, 0, Pixels, Width, Height, 4, Width * 4, 0, CF_BGRA);
+		bitmap->CopyPixelDataRGB(0, 0, Pixels, Width, Height, 4, Width * 4, FBitmap::Transform::NONE, CF_BGRA);
 		return bTranslucent ? -1 : (bMasked ? 1 : 0);
 	}
 

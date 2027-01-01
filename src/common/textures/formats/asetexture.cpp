@@ -499,7 +499,7 @@ int FASETexture::CopyPixels(FBitmap *bmp, int conversion, int frame)
 		frame = 0;
 	}
 
-	bmp->CopyPixelDataRGB(0, 0, framesData[frame], Width, Height, 4, Width * 4, 0, CF_RGBA);
+	bmp->CopyPixelDataRGB(0, 0, framesData[frame], Width, Height, 4, Width * 4, FBitmap::Transform::NONE, CF_RGBA);
 	return -1;
 }
 
