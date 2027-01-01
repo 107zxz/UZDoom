@@ -360,6 +360,8 @@ jobs:
         cp -f ../../fm_banks/* fm_banks
         mv -f ../*.exe ../*.pk3 .
         mv ../package/licenses.zip .
+        cp -f ../steam_appid.txt .
+        cp -f ../../libraries/steamworks/redistributable_bin/win64/steam_api64.dll .
         7z a -sdel -r "../package/${NAME}.zip" *
 
         if [ -f ../uzdoom.pdb ]; then
@@ -367,15 +369,6 @@ jobs:
           7z a -sdel -r "../package/${NAME}.pdb.zip" *
         fi
 
-        cp -f steam_appid.txt package/
-        cp -f ../libraries/steamworks/redistributable_bin/win64/steam_api64.dll package/
-
-        shopt -s nullglob
-        mv -f *.exe *.pk3 *.pdb package
-
-        cd package
-        7z a -sdel -r "${NAME}.zip" *
-        cd ..
         ls ../package
 
     - name: Package macOS

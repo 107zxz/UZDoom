@@ -111,7 +111,8 @@ FArgs *Args;
 
 // CODE --------------------------------------------------------------------
 
-static int GetCrashInfo(char *buffer, char *end)
+// Only used by the crash handler, which is currently disabled in main().
+[[maybe_unused]] static int GetCrashInfo(char *buffer, char *end)
 {
 	if (sysCallbacks.CrashInfo)
 		sysCallbacks.CrashInfo(buffer, end - buffer, "\n");

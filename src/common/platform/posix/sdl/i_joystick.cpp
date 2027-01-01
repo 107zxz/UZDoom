@@ -578,6 +578,7 @@ public:
 	bool             SettingsChanged;
 
 	friend class SDLInputJoystickManager;
+	friend void I_JoyConsumeEvent(uint32_t instanceID, event_t *event);
 };
 
 // [Nash 4 Feb 2024] seems like on Linux, the third axis is actually the Left Trigger, resulting in the player
@@ -660,17 +661,14 @@ class SDLInputJoystickManager
 				Joysticks[i]->ProcessInput();
 	}
 
-	bool IsJoystickEnabled(SDL_JoystickID instanceID)
+	const SDLInputJoystick *FindJoystick(SDL_JoystickID instanceID) const
 	{
 		for (unsigned int i = 0; i < Joysticks.Size(); i++)
 		{
-			if (Joysticks[i]->InstanceID != instanceID)
-			{
-				continue;
-			}
-			return Joysticks[i]->Enabled;
+			if (Joysticks[i]->InstanceID == instanceID)
+				return Joysticks[i];
 		}
-		return false;
+		return nullptr;
 	}
 
   protected:
@@ -731,13 +729,14 @@ void I_ProcessJoysticks()
 
 void I_JoyConsumeEvent(uint32_t instanceID, event_t * event)
 {
-	if (event->type == EV_KeyDown)
-	{
-		bool okay = use_joystick && JoystickManager && JoystickManager->IsJoystickEnabled(instanceID);
-		if (!okay)
-			return;
-	}
-	event->data1 += 55 * instanceID;
+	const SDLInputJoystick *joystick = JoystickManager ? JoystickManager->FindJoystick(instanceID) : nullptr;
+	if (joystick == nullptr)
+		return;
+	if (event->type == EV_KeyDown && !(use_joystick && joystick->Enabled))
+		return;
+
+	// Instance IDs start at 1 and change on every reconnect, so they can't be used to pick the key set.
+	event->data1 = Joy_KeyForDevice(event->data1, joystick->DeviceIndex);
 	D_PostEvent(event);
 }
 

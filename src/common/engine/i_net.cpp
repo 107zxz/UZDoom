@@ -47,6 +47,9 @@ typedef int socklen_t;
 #ifdef __sun
 #include <fcntl.h>
 #endif
+#ifdef __linux__
+#include <linux/errqueue.h>
+#endif
 #endif
 
 #include <steam/steam_api.h>
@@ -397,6 +400,12 @@ static void StartNetwork(bool autoPort)
 		u_long nonblocking = 1;
 		if (ioctlsocket(MySocket, FIONBIO, &nonblocking) == SOCKET_ERROR)
 			I_FatalError("Couldn't set the network socket to non-blocking mode: %d", WSAGetLastError());
+#ifdef __linux__
+		// Linux doesn't report unreachable peers on unconnected sockets unless asked to.
+		const int recvErr = 1;
+		if (setsockopt(MySocket, IPPROTO_IP, IP_RECVERR, &recvErr, sizeof(recvErr)) == SOCKET_ERROR)
+			DPrintf(DMSG_NOTIFY, "Couldn't enable UDP error reporting (error %d)\n", WSAGetLastError());
+#endif
 	}
 }
 
@@ -645,8 +654,16 @@ static void SendPacket(uint64_t toSteamID)
 	if (UseUDP)
 	{
 		const sockaddr_in address = UnpackAddress(toSteamID);
-		const int sent = sendto(MySocket, reinterpret_cast<const char *>(TransmitBuffer), static_cast<int>(size + 4), 0,
-		                        reinterpret_cast<const sockaddr *>(&address), sizeof(address));
+		auto send = [&]() {
+			return sendto(MySocket, reinterpret_cast<const char *>(TransmitBuffer), static_cast<int>(size + 4), 0,
+			              reinterpret_cast<const sockaddr *>(&address), sizeof(address));
+		};
+		int sent = static_cast<int>(send());
+#ifdef __linux__
+		// This can be a pending error about a different peer, in which case nothing was sent.
+		if (sent == SOCKET_ERROR && errno == ECONNREFUSED)
+			sent = static_cast<int>(send());
+#endif
 		if (sent == SOCKET_ERROR)
 			DPrintf(DMSG_NOTIFY, "Failed to send UDP packet (error %d)", WSAGetLastError());
 	}
@@ -662,23 +679,89 @@ static void SendPacket(uint64_t toSteamID)
 	}
 }
 
+enum class EUDPResult
+{
+	None,
+	Packet,
+	PeerLost, // The peer's port is closed, meaning its process is gone.
+};
+
+// Any waiting packets are always returned before a lost peer is reported so that a peer that
+// left properly has its disconnect message handled first.
+static EUDPResult ReceiveUDP(int &msgSize, uint64_t &fromIdentity)
+{
+	sockaddr_in fromAddress = {};
+	auto receive = [&]() {
+		socklen_t addressSize = sizeof(fromAddress);
+		return static_cast<int>(recvfrom(MySocket, reinterpret_cast<char *>(TransmitBuffer), sizeof(TransmitBuffer), 0,
+		                                 reinterpret_cast<sockaddr *>(&fromAddress), &addressSize));
+	};
+
+	int received = receive();
+#ifdef __linux__
+	// This only says that some peer is unreachable. Which one is stored in the error queue.
+	if (received == SOCKET_ERROR && errno == ECONNREFUSED)
+		received = receive();
+#endif
+	if (received > 0)
+	{
+		msgSize = received;
+		fromIdentity = PackAddress(fromAddress);
+		return EUDPResult::Packet;
+	}
+	if (received != SOCKET_ERROR)
+		return EUDPResult::None;
+
+	const int error = WSAGetLastError();
+#ifdef _WIN32
+	if (error == WSAECONNRESET)
+	{
+		fromIdentity = PackAddress(fromAddress);
+		return EUDPResult::PeerLost;
+	}
+#elif defined(__linux__)
+	while (true)
+	{
+		sockaddr_in peer = {};
+		alignas(cmsghdr) char control[512];
+		msghdr msg = {};
+		msg.msg_name = &peer;
+		msg.msg_namelen = sizeof(peer);
+		msg.msg_control = control;
+		msg.msg_controllen = sizeof(control);
+		if (recvmsg(MySocket, &msg, MSG_ERRQUEUE | MSG_DONTWAIT) == SOCKET_ERROR)
+			break;
+
+		for (cmsghdr *cmsg = CMSG_FIRSTHDR(&msg); cmsg != nullptr; cmsg = CMSG_NXTHDR(&msg, cmsg))
+		{
+			if (cmsg->cmsg_level != IPPROTO_IP || cmsg->cmsg_type != IP_RECVERR)
+				continue;
+
+			sock_extended_err info;
+			memcpy(&info, CMSG_DATA(cmsg), sizeof(info));
+			if (info.ee_origin == SO_EE_ORIGIN_ICMP && info.ee_errno == ECONNREFUSED)
+			{
+				fromIdentity = PackAddress(peer);
+				return EUDPResult::PeerLost;
+			}
+		}
+	}
+#endif
+	if (error != WSAEWOULDBLOCK)
+		DPrintf(DMSG_NOTIFY, "Failed to receive UDP packet (error %d)\n", error);
+	return EUDPResult::None;
+}
+
 static void GetPacket(uint64_t *from = nullptr)
 {
 	I_NetPumpSteam();
 
 	int msgSize = 0;
 	uint64_t fromIdentity = 0;
+	bool peerLost = false;
 	if (UseUDP)
 	{
-		sockaddr_in fromAddress = {};
-		socklen_t addressSize = sizeof(fromAddress);
-		const int received = recvfrom(MySocket, reinterpret_cast<char *>(TransmitBuffer), sizeof(TransmitBuffer), 0,
-		                              reinterpret_cast<sockaddr *>(&fromAddress), &addressSize);
-		if (received > 0)
-		{
-			msgSize = received;
-			fromIdentity = PackAddress(fromAddress);
-		}
+		peerLost = ReceiveUDP(msgSize, fromIdentity) == EUDPResult::PeerLost;
 	}
 	else
 	{
@@ -699,6 +782,22 @@ static void GetPacket(uint64_t *from = nullptr)
 	}
 
 	int client = FindClient(fromIdentity);
+	// A guest still trying to join keeps retrying since the host might not be up yet.
+	if (peerLost && client >= 0 && consoleplayer != -1)
+	{
+		// The remote node aborted unexpectedly, so pretend it sent an exit packet. If it was the host,
+		// just consider the game too bricked to continue since the host has to determine the new host properly.
+		if (client == Net_Arbitrator)
+			I_NetError("Host unexpectedly disconnected");
+
+		NetBuffer[0]    = NCMD_DISCONNECT;
+		NetBufferLength = 1u;
+		RemoteClient    = client;
+		if (from != nullptr)
+			*from = fromIdentity;
+		return;
+	}
+
 	if (msgSize > 0 && msgSize < MIN_MSGLEN)
 	{
 		msgSize = 0;
@@ -1027,6 +1126,11 @@ static bool Host_CheckForConnections(void *connected)
 				++*connectedPlayers;
 				I_NetUpdatePlayers(*connectedPlayers, MaxClients);
 			}
+		}
+		else if (RemoteClient < 0)
+		{
+			// Everything else is only valid from clients that are already in the lobby.
+			continue;
 		}
 		else if (NetBuffer[1] == PRE_USER_INFO)
 		{
@@ -1700,10 +1804,10 @@ void CallbackHandler::OnLobbyCreated(LobbyCreated_t *cb)
 #ifdef _WIN32
 	snprintf(ownerID, 32, "%I64u", steamID);
 #else
-	snprintf(ownerID, 32, "%llu", steamID);
+	snprintf(ownerID, 32, "%llu", static_cast<unsigned long long>(steamID));
 #endif
-	Printf("Started a steam lobby with id: %I64u\n", cb->m_ulSteamIDLobby);
-	Printf("Passing my steam id: %I64u\n", steamID);
+	Printf("Started a steam lobby with id: %llu\n", static_cast<unsigned long long>(cb->m_ulSteamIDLobby));
+	Printf("Passing my steam id: %llu\n", static_cast<unsigned long long>(steamID));
 	SteamMatchmaking()->SetLobbyData(cb->m_ulSteamIDLobby, "owner_id", ownerID);
 	SteamMatchmaking()->SetLobbyData(cb->m_ulSteamIDLobby, "amydoomowner", SteamFriends()->GetPersonaName());
 	SteamMatchmaking()->SetLobbyData(cb->m_ulSteamIDLobby, "amygameid", "sunlessstrike");

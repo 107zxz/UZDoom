@@ -837,6 +837,20 @@ void Joy_GenerateButtonEvent(bool down, EKeyCodes which)
 
 //===========================================================================
 //
+// Joy_KeyForDevice
+//
+// Maps a first controller key to the equivalent key for the given device.
+// Only two sets of keys exist, so any further controllers share the second.
+//
+//===========================================================================
+
+int Joy_KeyForDevice(int key, int deviceIndex)
+{
+	return deviceIndex > 0 ? key + KEY_P2_OFFSET : key;
+}
+
+//===========================================================================
+//
 // Joy_GenerateButtonEvents
 //
 // Provided two bitmasks for a set of buttons, generates events to reflect
@@ -871,7 +885,7 @@ void Joy_GenerateButtonEvents(int oldbuttons, int newbuttons, int numbuttons, in
 		{
 			if (changed & mask)
 			{
-				Joy_GenerateButtonEvent(newbuttons & mask, static_cast<EKeyCodes>(base + j + deviceIndex * 55));
+				Joy_GenerateButtonEvent(newbuttons & mask, static_cast<EKeyCodes>(Joy_KeyForDevice(base + j, deviceIndex)));
 			}
 		}
 	}

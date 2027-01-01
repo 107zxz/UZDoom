@@ -127,6 +127,7 @@ bool M_LoadJoystickConfig(IJoystickConfig *joy);
 void M_SaveJoystickConfig(IJoystickConfig *joy);
 
 void Joy_GenerateButtonEvent(bool down, EKeyCodes which);
+int Joy_KeyForDevice(int key, int deviceIndex);
 void Joy_GenerateButtonEvents(int oldbuttons, int newbuttons, int numbuttons, int base);
 void Joy_GenerateButtonEvents(int oldbuttons, int newbuttons, int numbuttons, int base, int DeviceIndex);
 void Joy_GenerateButtonEvents(int oldbuttons, int newbuttons, int numbuttons, const int *keys);
