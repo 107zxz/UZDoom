@@ -432,8 +432,7 @@ JoinSubPage::JoinSubPage(NetworkPage *main, const FStartupSelectionInfo &info) :
 	LobbyList     = new ListView(this);
 	RefreshButton = new PushButton(this);
 
-	SteamMatchmaking()->AddRequestLobbyListStringFilter("amygameid", "sunlessstrike", k_ELobbyComparisonEqual);
-	RefreshButton->OnClick = [this] { SteamMatchmaking()->RequestLobbyList(); };
+	RefreshButton->OnClick = [] { SteamMatchmaking()->RequestLobbyList(); };
 
 	TeamDeathmatchLabel = new TextLabel(this);
 	TeamLabel           = new TextLabel(this);
@@ -451,6 +450,8 @@ JoinSubPage::JoinSubPage(NetworkPage *main, const FStartupSelectionInfo &info) :
 
 	if (steam_enabled)
 	{
+		SteamMatchmaking()->AddRequestLobbyListStringFilter("amygameid", "sunlessstrike", k_ELobbyComparisonEqual);
+
 		SteamCallbackTimer = new Timer(this);
 		SteamCallbackTimer->FuncExpired = [] {
 			if (steam_enabled)
