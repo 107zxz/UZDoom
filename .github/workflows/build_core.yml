@@ -447,11 +447,32 @@ jobs:
       if: runner.os == 'Linux' && !inputs.appimage
       shell: bash
       working-directory: build
+      env:
+        SDL_PREFIX: ${{ steps.sdl.outputs.prefix }}
       run: |
         cmake --install . --prefix "package"
-        mkdir -p package/bin package/lib
+        mkdir -p package/bin
         cp -f steam_appid.txt package/bin/
-        cp -f libsteam_api.so package/lib/
+
+        # the game looks for its data next to the executable, but not in ../share/games
+        mv package/share/games/uzdoom/* package/bin/
+
+        # the executable's rpath is $ORIGIN, so libraries are only found right next to it
+        rm -f package/lib/libsteam_api.so
+        find package -type d -empty -delete
+        cp -f libsteam_api.so package/bin/
+        cp -fL "${SDL_PREFIX}/lib/libSDL3.so.0" package/bin/
+
+        # these have different sonames across distros, and steam-run doesn't provide them
+        for lib in libbz2 libvpx; do
+          path=$(ldd package/bin/uzdoom | awk -v lib="${lib}.so" 'index($1, lib) == 1 && $3 ~ /^\// { print $3 }')
+          if [[ -z "${path}" ]]; then
+            echo "::error ::${lib} could not be found"
+            exit 1
+          fi
+          # keep the soname as the file name, since that's what the loader asks for
+          cp -fL "${path}" package/bin/
+        done
 
     - name: Package AppImage
       if: runner.os == 'Linux' && inputs.appimage
