@@ -264,6 +264,7 @@ jobs:
       msys2_deps: ${{ matrix.config.msys2_deps || '' }}
       extra_files: ${{ matrix.config.extra_files }}
       environment: ${{ needs.ci-init.outputs.mode }}
+      appimage: ${{ matrix.config.appimage || false }}
     strategy:
       fail-fast: false
       matrix:
@@ -315,8 +316,11 @@ jobs:
                 libwebp-dev
                 libbz2-dev
                 libvpx-dev
+                libsndfile1-dev
+                libmpg123-dev
                 gtk-update-icon-cache
                 libfile-mimeinfo-perl
+                zsync
                 desktop-file-utils
                 build-essential
                 ninja-build
@@ -339,6 +343,15 @@ jobs:
               appimage-runtime
                 2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d
                 https://github.com/AppImage/type2-runtime/releases/download/20251108/runtime-x86_64
+
+          - name: Linux AppImage
+            os: ubuntu-latest
+            os_image: debian:oldstable # an AppImage needs at least the glibc it was built with
+            build_opts: *linux_opts
+            build_opts_extra: -DCMAKE_C_COMPILER=clang-19 -DCMAKE_CXX_COMPILER=clang++-19
+            deps_cmdline: *linux_deps
+            extra_files: *linux_files_x86_64
+            appimage: true
 
   extra:
     needs:
@@ -481,6 +494,7 @@ jobs:
       deps_cmdline: ${{ matrix.config.deps_cmdline }}
       extra_files: ${{ matrix.config.extra_files }}
       environment: ${{ needs.ci-init.outputs.mode }}
+      appimage: ${{ matrix.config.appimage || false }}
     strategy:
       fail-fast: false
       matrix:

@@ -101,7 +101,7 @@ jobs:
           name='MacOS-UZDoom-${{ inputs.title }}-ARM64'
           move "${artifact}"/*.dmg "${name}.dmg" macos
 
-          artifact='artifacts/Linux Release/'
+          artifact='artifacts/Linux AppImage Release'
           name='Linux-UZDoom-${{ inputs.title }}-x86_64'
           move "${artifact}"/*.zsync "${name}.AppImage.zsync" _
           move "${artifact}"/*.AppImage "${name}.AppImage" linux
