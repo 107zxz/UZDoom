@@ -513,6 +513,21 @@ void FIWadManager::CollectSearchPaths()
 		mSearchPaths.Append(I_GetBethesdaPath());
 	}
 
+	// Always look next to the game itself. The config only lists $PROGDIR if it was created with
+	// it, so games bundled with the executable wouldn't be found with an older config.
+	// These go last, so that the configured paths take priority.
+	if (progdir.IsNotEmpty()) mSearchPaths.Push(progdir);
+
+#ifdef __linux__
+	// progdir is inside of the mounted image when running as an AppImage, so look next to the
+	// AppImage file as well.
+	if (const char *appimage = getenv("APPIMAGE"); appimage && *appimage)
+	{
+		FString appimagedir = ExtractFilePath(appimage);
+		if (appimagedir.IsNotEmpty()) mSearchPaths.Push(appimagedir);
+	}
+#endif
+
 	// Unify and remove trailing slashes
 	for (auto &str : mSearchPaths)
 	{

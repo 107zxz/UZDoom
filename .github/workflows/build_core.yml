@@ -491,6 +491,9 @@ jobs:
         pfx=$(realpath AppDir)/usr
         mv install_root "$pfx"
 
+        # the game looks for its data next to the executable, but not in ../share/games
+        mv "${pfx}"/share/games/uzdoom/* "${pfx}/bin/"
+
         # this is actually in the correct place, but the appimage linter complains
         mv "${pfx}/share/metainfo/org.zdoom.UZDoom.metainfo.xml" "${pfx}/share/metainfo/org.zdoom.UZDoom.appdata.xml"
 
